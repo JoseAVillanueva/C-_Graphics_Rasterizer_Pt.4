@@ -55,7 +55,7 @@ struct mesh {
 			char junk;
 
 			if (data[0] == 'v') {
-				if (data[0] == 't') {
+				if (data[1] == 't') {
 					vec2D v;
 					fileData >> junk >> junk >> v.u >> v.v;
 					textures.push_back(v);
@@ -416,10 +416,12 @@ private:
 			out_triangle1.points[1] = vectorIntersectPlane(plane_p, plane_n, *inside_points[0], *outside_points[0], t);
 			out_triangle1.textureCoordinates[1].u = t * (outsideTexture[0]->u - insideTexture[0]->u) + insideTexture[0]->u; 
 			out_triangle1.textureCoordinates[1].v = t * (outsideTexture[0]->v - insideTexture[0]->v) + insideTexture[0]->v;
+			out_triangle1.textureCoordinates[1].w = t * (outsideTexture[0]->w - insideTexture[0]->w) + insideTexture[0]->w;
 
 			out_triangle1.points[2] = vectorIntersectPlane(plane_p, plane_n, *inside_points[0], *outside_points[1], t);
-			out_triangle1.textureCoordinates[2].u = t * (outsideTexture[0]->u - insideTexture[0]->u) + insideTexture[0]->u;
-			out_triangle1.textureCoordinates[2].v = t * (outsideTexture[0]->v - insideTexture[0]->v) + insideTexture[0]->v;
+			out_triangle1.textureCoordinates[2].u = t * (outsideTexture[1]->u - insideTexture[0]->u) + insideTexture[0]->u;
+			out_triangle1.textureCoordinates[2].v = t * (outsideTexture[1]->v - insideTexture[0]->v) + insideTexture[0]->v;
+			out_triangle1.textureCoordinates[2].w = t * (outsideTexture[1]->w - insideTexture[0]->w) + insideTexture[0]->w;
 
 			return 1; //Return the newly formed single triangle
 		}
@@ -590,7 +592,7 @@ public:
 			{ 1.0f, 0.0f, 1.0f, 1.0f,    0.0f, 0.0f, 0.0f, 1.0f,    1.0f, 0.0f, 0.0f, 1.0f,		0.0f, 1.0f, 1.0f,		1.0f, 0.0f, 1.0f,		1.0f, 1.0f, 1.0f,},
 		};
 		
-		spriteTexture1 = new olcSprite(L"../Console/Jario.spr");
+		spriteTexture1 = new olcSprite(L"minijario.spr");
 
 		//meshCube.loadFromObjectFile("weirdCube.obj");
 		//Generating projection for meshObject utilzing matrix from matrixStructre
@@ -790,6 +792,9 @@ public:
 
 		Fill(0, 0, ScreenWidth(), ScreenHeight(), PIXEL_SOLID, FG_BLACK);
 
+		for (int i = 0; i < ScreenWidth() * ScreenHeight(); i++)
+			depthBuffer[i] = 0.0f;
+
 		// Loop through all transformed, viewed, projected, and sorted triangles
 		for (auto& triToRaster : vecTrianglesToRaster) {
 			// Clip triangles against all four screen edges, this could yield
@@ -964,12 +969,12 @@ public:
 					t += texelStep;
 				}
 			}
-
+		}
 			dy1 = y3 - y2;
 			dx1 = x3 - x2;
 			dv1 = v3 - v2;
 			du1 = u3 - u2;
-			dw1 = w2 - w2;
+			dw1 = w3 - w2;
 
 			if (dy1) {
 				dax_step = dx1 / (float)abs(dy1);
@@ -978,7 +983,7 @@ public:
 				dbx_step = dx2 / (float)abs(dy2);
 			}
 			
-			du1_step = 0, dv1_step = 0;
+			du1_step = 0, dv1_step = 0, dw1_step = 0;
 			if (dy1) {
 				du1_step = du1 / (float)abs(dy1);
 			}
@@ -989,45 +994,46 @@ public:
 				dw1_step = dw1 / (float)abs(dy1);
 			}
 
-			for (int i = y2; i < y3; i++) {
-				int ax = x2 + (float)(i - y2) * dax_step;
-				int bx = x1 + (float)(i - y1) * dbx_step;
+			if(dy1){
+				for (int i = y2; i < y3; i++) {
+					int ax = x2 + (float)(i - y2) * dax_step;
+					int bx = x1 + (float)(i - y1) * dbx_step;
 
-				float tex_su = u2 + (float)(i - y2) * du1_step;
-				float tex_sv = v2 + (float)(i - y2) * dv1_step;
-				float tex_sw = w2 + (float)(i - y2) * dw1_step;
+					float tex_su = u2 + (float)(i - y2) * du1_step;
+					float tex_sv = v2 + (float)(i - y2) * dv1_step;
+					float tex_sw = w2 + (float)(i - y2) * dw1_step;
 
-				float tex_eu = u1 + (float)(i - y1) * du2_step;
-				float tex_ev = v1 + (float)(i - y1) * dv2_step;
-				float tex_ew = w1 + (float)(i - y1) * dw2_step;
+					float tex_eu = u1 + (float)(i - y1) * du2_step;
+					float tex_ev = v1 + (float)(i - y1) * dv2_step;
+					float tex_ew = w1 + (float)(i - y1) * dw2_step;
 
-				if (ax > bx) {
-					std::swap(ax, bx);
-					std::swap(tex_su, tex_eu);
-					std::swap(tex_sv, tex_ev);
-					std::swap(tex_sw, tex_ew);
-				}
-
-				tex_u = tex_su;
-				tex_v = tex_sv;
-				tex_w = tex_sw;
-
-				float texelStep = 1.0f / ((float)(bx - ax));
-				float t = 0.0f;
-
-				for (int j = ax; j < bx; j++) {
-					tex_u = (1.0f - t) * tex_su + t * tex_eu;
-					tex_v = (1.0f - t) * tex_sv + t * tex_ev;
-					tex_w = (1.0f - t) * tex_sw + t * tex_ew;
-					if (tex_w > depthBuffer[i * ScreenWidth() + j]) {
-						Draw(j, i, texture->SampleGlyph(tex_u, tex_v), texture->SampleColour(tex_u, tex_v));
-						depthBuffer[i * ScreenWidth() + j] = tex_w;
+					if (ax > bx) {
+						std::swap(ax, bx);
+						std::swap(tex_su, tex_eu);
+						std::swap(tex_sv, tex_ev);
+						std::swap(tex_sw, tex_ew);
 					}
-					t += texelStep;
-				}
-			}
 
-		}
+					tex_u = tex_su;
+					tex_v = tex_sv;
+					tex_w = tex_sw;
+
+					float texelStep = 1.0f / ((float)(bx - ax));
+					float t = 0.0f;
+
+					for (int j = ax; j < bx; j++) {
+						tex_u = (1.0f - t) * tex_su + t * tex_eu;
+						tex_v = (1.0f - t) * tex_sv + t * tex_ev;
+						tex_w = (1.0f - t) * tex_sw + t * tex_ew;
+						if (tex_w > depthBuffer[i * ScreenWidth() + j]) {
+							Draw(j, i, texture->SampleGlyph(tex_u / tex_w, tex_v / tex_w), texture->SampleColour(tex_u / tex_w, tex_v / tex_w));
+							depthBuffer[i * ScreenWidth() + j] = tex_w;
+						}
+						t += texelStep;
+					}
+				}
+
+			}
 	}
 
 };
