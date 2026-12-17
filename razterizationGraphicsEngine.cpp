@@ -2,11 +2,13 @@
 #include <fstream>
 #include <strstream>
 #include <algorithm>
+#include <string>
 
 
 struct vec2D {
 	float u = 0.0f;
 	float v = 0.0f;
+	float w = 1.0f;
 };
 
 struct vec3D {
@@ -27,14 +29,16 @@ struct mesh {
 	std::vector<triangle> meshObject;
 
 	//method being utilized to load an obj file 
-	bool loadFromObjectFile(std::string fileName) {
+	bool loadFromObjectFile(std::string fileName, bool hasTexture = false) {
 		std::ifstream inputFile(fileName);
 
 		if (!inputFile.is_open()) {
 			return false;
 		}
 		
+		//Local Cache of verts
 		std::vector<vec3D> verticies;
+		std::vector<vec2D> textures;
 
 		while (!inputFile.eof()) {
 			
@@ -51,17 +55,50 @@ struct mesh {
 			char junk;
 
 			if (data[0] == 'v') {
-				vec3D v;
-				fileData >> junk >> v.x_coordinate >> v.y_coordinate >> v.z_coordinate;
-				verticies.push_back(v);
+				if (data[0] == 't') {
+					vec2D v;
+					fileData >> junk >> junk >> v.u >> v.v;
+					textures.push_back(v);
+				}
+				else {
+					vec3D v;
+					fileData >> junk >> v.x_coordinate >> v.y_coordinate >> v.z_coordinate;
+					verticies.push_back(v);
+				}
 			}
 
-			if (data[0] == 'f') {
-				int f[3];
-				fileData >> junk >> f[0] >> f[1] >> f[2];
-				meshObject.push_back({ verticies[f[0] - 1], verticies[f[1] - 1], verticies[f[2] - 1] });
+			if (!hasTexture) {
+				if (data[0] == 'f') {
+					int f[3];
+					fileData >> junk >> f[0] >> f[1] >> f[2];
+					meshObject.push_back({ verticies[f[0] - 1], verticies[f[1] - 1], verticies[f[2] - 1] });
+				}
 			}
+			else {
+				if (data[0] == 'f'){
+					fileData >> junk;
 
+					std::string tokens[6];
+					int tokenCount = -1;
+
+
+					while (!fileData.eof())
+					{
+						char c = fileData.get();
+						if (c == ' ' || c == '/')
+							tokenCount++;
+						else
+							tokens[tokenCount].append(1, c);
+					}
+
+					tokens[tokenCount].pop_back();
+
+
+					meshObject.push_back({ verticies[stoi(tokens[0]) - 1], verticies[stoi(tokens[2]) - 1], verticies[stoi(tokens[4]) - 1],
+						textures[stoi(tokens[1]) - 1], textures[stoi(tokens[3]) - 1], textures[stoi(tokens[5]) - 1] });
+
+				}
+			}
 		}
 
 		return true;
@@ -82,13 +119,12 @@ public:
 
 private:
 	mesh meshCube;
-	matrixStructure matrixProjection;
-
-	vec3D camera;
-	vec3D lookDirection;
-
-	float yaw = 0.0f;
-	float matrixThetaRotation = 0.0f;
+	matrixStructure matrixProjection;	//Matrix that converts from view space to screen space
+	vec3D camera;						//Location of camera in world space
+	vec3D lookDirection;				//Direction vector along the direction camera points
+	float yaw = 0.0f;					//FPS Camera rotation in XZ plane
+	float matrixThetaRotation = 0.0f;	//Spins world transform 
+	olcSprite* spriteTexture1;
 
 	vec3D matrixMultiplyVector(matrixStructure& matrix, vec3D& vec1) {
 		vec3D vec;
@@ -370,11 +406,20 @@ private:
 
 			//The inside point is valid, it is kept
 			out_triangle1.points[0] = *inside_points[0];
+			out_triangle1.textureCoordinates[0] = *insideTexture[0];
+
 
 			//the two new points are at the locations where the
 			//original sides of the triangle (lines) intersect with the plane
-			out_triangle1.points[1] = vectorIntersectPlane(plane_p, plane_n, *inside_points[0], *outside_points[0]);
-			out_triangle1.points[2] = vectorIntersectPlane(plane_p, plane_n, *inside_points[0], *outside_points[1]);
+			float t = 0.0f;
+
+			out_triangle1.points[1] = vectorIntersectPlane(plane_p, plane_n, *inside_points[0], *outside_points[0], t);
+			out_triangle1.textureCoordinates[1].u = t * (outsideTexture[0]->u - insideTexture[0]->u) + insideTexture[0]->u; 
+			out_triangle1.textureCoordinates[1].v = t * (outsideTexture[0]->v - insideTexture[0]->v) + insideTexture[0]->v;
+
+			out_triangle1.points[2] = vectorIntersectPlane(plane_p, plane_n, *inside_points[0], *outside_points[1], t);
+			out_triangle1.textureCoordinates[2].u = t * (outsideTexture[0]->u - insideTexture[0]->u) + insideTexture[0]->u;
+			out_triangle1.textureCoordinates[2].v = t * (outsideTexture[0]->v - insideTexture[0]->v) + insideTexture[0]->v;
 
 			return 1; //Return the newly formed single triangle
 		}
@@ -395,15 +440,26 @@ private:
 			//intersects with the plane 
 			out_triangle1.points[0] = *inside_points[0];
 			out_triangle1.points[1] = *inside_points[1];
-			out_triangle1.points[2] = vectorIntersectPlane(plane_p, plane_n, *inside_points[0], *outside_points[0]);
+			out_triangle1.textureCoordinates[0] = *insideTexture[0];
+			out_triangle1.textureCoordinates[1] = *insideTexture[1];
+
+			float t = 0.0f;
+			out_triangle1.points[2] = vectorIntersectPlane(plane_p, plane_n, *inside_points[0], *outside_points[0], t);
+			out_triangle1.textureCoordinates[2].u = t * (outsideTexture[0]->u - insideTexture[0]->u) + insideTexture[0]->u;
+			out_triangle1.textureCoordinates[2].v = t * (outsideTexture[0]->v - insideTexture[0]->v) + insideTexture[0]->v;
+			out_triangle1.textureCoordinates[2].w = t * (outsideTexture[0]->w - insideTexture[0]->w) + insideTexture[0]->w;
 
 			//the second triangle is composed of one of the inside points, a
 			//new point determined by the intersection of the other side of the 
 			//triangle and the plane, and the newly created point above
 			out_triangle2.points[0] = *inside_points[1];
+			out_triangle2.textureCoordinates[0] = *insideTexture[1];
 			out_triangle2.points[1] = out_triangle1.points[2];
-			out_triangle2.points[2] = vectorIntersectPlane(plane_p, plane_n, *inside_points[1], *outside_points[0]);
-
+			out_triangle2.textureCoordinates[1] = out_triangle1.textureCoordinates[2];
+			out_triangle2.points[2] = vectorIntersectPlane(plane_p, plane_n, *inside_points[1], *outside_points[0], t);
+			out_triangle2.textureCoordinates[2].u = t * (outsideTexture[0]->u - insideTexture[1]->u) + insideTexture[1]->u;
+			out_triangle2.textureCoordinates[2].v = t * (outsideTexture[0]->v - insideTexture[1]->v) + insideTexture[1]->v;
+			out_triangle2.textureCoordinates[2].w = t * (outsideTexture[0]->w - insideTexture[1]->w) + insideTexture[1]->w;
 			return 2; //Return two newly formed triangles which form a quad
 		}
 	}
@@ -501,36 +557,41 @@ private:
 		return c;
 	}
 
+	float* depthBuffer = nullptr;
+
 public:
 	bool OnUserCreate() override {
 		
+		depthBuffer = new float[ScreenWidth() * ScreenHeight()];
 
 		meshCube.meshObject = {
-			// SOUTH
-			{ 0.0f, 0.0f, 0.0f, 1.0f,    0.0f, 1.0f, 0.0f, 1.0f,    1.0f, 1.0f, 0.0f, 1.0f,		0.0f, 1.0f,		0.0f, 0.0f,		1.0f, 0.0f,},
-			{ 0.0f, 0.0f, 0.0f, 1.0f,    1.0f, 1.0f, 0.0f, 1.0f,    1.0f, 0.0f, 0.0f, 1.0f,		0.0f, 1.0f,		1.0f, 0.0f,		1.0f, 1.0f,},
-																								
-			// EAST                                                      					
-			{ 1.0f, 0.0f, 0.0f, 1.0f,    1.0f, 1.0f, 0.0f, 1.0f,    1.0f, 1.0f, 1.0f, 1.0f,		0.0f, 1.0f,		0.0f, 0.0f,		1.0f, 0.0f,},
-			{ 1.0f, 0.0f, 0.0f, 1.0f,    1.0f, 1.0f, 1.0f, 1.0f,    1.0f, 0.0f, 1.0f, 1.0f,		0.0f, 1.0f,		1.0f, 0.0f,		1.0f, 1.0f,},
-																								
-			// NORTH                                                     						
-			{ 1.0f, 0.0f, 1.0f, 1.0f,    1.0f, 1.0f, 1.0f, 1.0f,    0.0f, 1.0f, 1.0f, 1.0f,		0.0f, 1.0f,		0.0f, 0.0f,		1.0f, 0.0f,},
-			{ 1.0f, 0.0f, 1.0f, 1.0f,    0.0f, 1.0f, 1.0f, 1.0f,    0.0f, 0.0f, 1.0f, 1.0f,		0.0f, 1.0f,		0.0f, 0.0f,		1.0f, 1.0f,},
-																						
-			// WEST                                                      				
-			{ 0.0f, 0.0f, 1.0f, 1.0f,    0.0f, 1.0f, 1.0f, 1.0f,    0.0f, 1.0f, 0.0f, 1.0f,		0.0f, 1.0f,		0.0f, 0.0f,		1.0f, 0.0f,},
-			{ 0.0f, 0.0f, 1.0f, 1.0f,    0.0f, 1.0f, 0.0f, 1.0f,    0.0f, 0.0f, 0.0f, 1.0f,		0.0f, 1.0f,		1.0f, 0.0f,		1.0f, 1.0f,},
-																						
-			// TOP                                                       				
-			{ 0.0f, 1.0f, 0.0f, 1.0f,    0.0f, 1.0f, 1.0f, 1.0f,    1.0f, 1.0f, 1.0f, 1.0f,		0.0f, 1.0f,		0.0f, 0.0f,		1.0f, 0.0f,},
-			{ 0.0f, 1.0f, 0.0f, 1.0f,    1.0f, 1.0f, 1.0f, 1.0f,    1.0f, 1.0f, 0.0f, 1.0f,		0.0f, 1.0f,		1.0f, 0.0f,		1.0f, 1.0f,},
-																					
-			// BOTTOM                                                    			
-			{ 1.0f, 0.0f, 1.0f, 1.0f,    0.0f, 0.0f, 1.0f, 1.0f,    0.0f, 0.0f, 0.0f, 1.0f,		0.0f, 1.0f,		0.0f, 0.0f,		1.0f, 0.0f,},
-			{ 1.0f, 0.0f, 1.0f, 1.0f,    0.0f, 0.0f, 0.0f, 1.0f,    1.0f, 0.0f, 0.0f, 1.0f,		0.0f, 1.0f,		1.0f, 0.0f,		1.0f, 1.0f,},
+		// SOUTH
+			{ 0.0f, 0.0f, 0.0f, 1.0f,    0.0f, 1.0f, 0.0f, 1.0f,    1.0f, 1.0f, 0.0f, 1.0f,		0.0f, 1.0f, 1.0f,		0.0f, 0.0f, 1.0f,		1.0f, 0.0f, 1.0f,},
+			{ 0.0f, 0.0f, 0.0f, 1.0f,    1.0f, 1.0f, 0.0f, 1.0f,    1.0f, 0.0f, 0.0f, 1.0f,		0.0f, 1.0f, 1.0f,		1.0f, 0.0f, 1.0f,		1.0f, 1.0f, 1.0f,},
+			
+			// EAST           																			   
+			{ 1.0f, 0.0f, 0.0f, 1.0f,    1.0f, 1.0f, 0.0f, 1.0f,    1.0f, 1.0f, 1.0f, 1.0f,		0.0f, 1.0f, 1.0f,		0.0f, 0.0f, 1.0f,		1.0f, 0.0f, 1.0f,},
+			{ 1.0f, 0.0f, 0.0f, 1.0f,    1.0f, 1.0f, 1.0f, 1.0f,    1.0f, 0.0f, 1.0f, 1.0f,		0.0f, 1.0f, 1.0f,		1.0f, 0.0f, 1.0f,		1.0f, 1.0f, 1.0f,},
+			
+			// NORTH           																			   
+			{ 1.0f, 0.0f, 1.0f, 1.0f,    1.0f, 1.0f, 1.0f, 1.0f,    0.0f, 1.0f, 1.0f, 1.0f,		0.0f, 1.0f, 1.0f,		0.0f, 0.0f, 1.0f,		1.0f, 0.0f, 1.0f,},
+			{ 1.0f, 0.0f, 1.0f, 1.0f,    0.0f, 1.0f, 1.0f, 1.0f,    0.0f, 0.0f, 1.0f, 1.0f,		0.0f, 1.0f, 1.0f,		1.0f, 0.0f, 1.0f,		1.0f, 1.0f, 1.0f,},
+			
+			// WEST            																			   
+			{ 0.0f, 0.0f, 1.0f, 1.0f,    0.0f, 1.0f, 1.0f, 1.0f,    0.0f, 1.0f, 0.0f, 1.0f,		0.0f, 1.0f, 1.0f,		0.0f, 0.0f, 1.0f,		1.0f, 0.0f, 1.0f,},
+			{ 0.0f, 0.0f, 1.0f, 1.0f,    0.0f, 1.0f, 0.0f, 1.0f,    0.0f, 0.0f, 0.0f, 1.0f,		0.0f, 1.0f, 1.0f,		1.0f, 0.0f, 1.0f,		1.0f, 1.0f, 1.0f,},
+			
+			// TOP             																			   
+			{ 0.0f, 1.0f, 0.0f, 1.0f,    0.0f, 1.0f, 1.0f, 1.0f,    1.0f, 1.0f, 1.0f, 1.0f,		0.0f, 1.0f, 1.0f,		0.0f, 0.0f, 1.0f,		1.0f, 0.0f, 1.0f,},
+			{ 0.0f, 1.0f, 0.0f, 1.0f,    1.0f, 1.0f, 1.0f, 1.0f,    1.0f, 1.0f, 0.0f, 1.0f,		0.0f, 1.0f, 1.0f,		1.0f, 0.0f, 1.0f,		1.0f, 1.0f, 1.0f,},
+			
+			// BOTTOM          																			  
+			{ 1.0f, 0.0f, 1.0f, 1.0f,    0.0f, 0.0f, 1.0f, 1.0f,    0.0f, 0.0f, 0.0f, 1.0f,		0.0f, 1.0f, 1.0f,		0.0f, 0.0f, 1.0f,		1.0f, 0.0f, 1.0f,},
+			{ 1.0f, 0.0f, 1.0f, 1.0f,    0.0f, 0.0f, 0.0f, 1.0f,    1.0f, 0.0f, 0.0f, 1.0f,		0.0f, 1.0f, 1.0f,		1.0f, 0.0f, 1.0f,		1.0f, 1.0f, 1.0f,},
 		};
 		
+		spriteTexture1 = new olcSprite(L"../Console/Jario.spr");
+
 		//meshCube.loadFromObjectFile("weirdCube.obj");
 		//Generating projection for meshObject utilzing matrix from matrixStructre
 		matrixProjection = matrixMakeProjection(90.0f, (float)ScreenHeight() / (float)ScreenWidth(), 0.1f, 1000.0f);
@@ -654,6 +715,9 @@ public:
 				triangleViewed.points[2] = matrixMultiplyVector(matrixView, triangleTransformed.points[2]);
 				triangleViewed.sym = triangleTransformed.sym;
 				triangleViewed.color = triangleTransformed.color;
+				triangleViewed.textureCoordinates[0] = triangleTransformed.textureCoordinates[0];
+				triangleViewed.textureCoordinates[1] = triangleTransformed.textureCoordinates[1];
+				triangleViewed.textureCoordinates[2] = triangleTransformed.textureCoordinates[2];
 
 				//Clip Viewed Triangle against near plane, this could form two additonal triangles
 				int clippedTriangles = 0;
@@ -667,9 +731,22 @@ public:
 					triangleProjection.points[2] = matrixMultiplyVector(matrixProjection, clipped[n].points[2]);
 					triangleProjection.color = clipped[n].color;
 					triangleProjection.sym = clipped[n].sym;
-					triangleProjection.textureCoordinates[0] = triangleTransformed.textureCoordinates[0];
-					triangleProjection.textureCoordinates[1] = triangleTransformed.textureCoordinates[1];
-					triangleProjection.textureCoordinates[2] = triangleTransformed.textureCoordinates[2];
+					triangleProjection.textureCoordinates[0] = clipped[n].textureCoordinates[0];
+					triangleProjection.textureCoordinates[1] = clipped[n].textureCoordinates[1];
+					triangleProjection.textureCoordinates[2] = clipped[n].textureCoordinates[2];
+
+
+					triangleProjection.textureCoordinates[0].u = triangleProjection.textureCoordinates[0].u / triangleProjection.points[0].w;
+					triangleProjection.textureCoordinates[1].u = triangleProjection.textureCoordinates[1].u / triangleProjection.points[1].w;
+					triangleProjection.textureCoordinates[2].u = triangleProjection.textureCoordinates[2].u / triangleProjection.points[2].w;
+
+					triangleProjection.textureCoordinates[0].v = triangleProjection.textureCoordinates[0].v / triangleProjection.points[0].w;
+					triangleProjection.textureCoordinates[1].v = triangleProjection.textureCoordinates[1].v / triangleProjection.points[1].w;
+					triangleProjection.textureCoordinates[2].v = triangleProjection.textureCoordinates[2].v / triangleProjection.points[2].w;
+
+					triangleProjection.textureCoordinates[0].w = 1.0f / triangleProjection.points[0].w;
+					triangleProjection.textureCoordinates[1].w = 1.0f / triangleProjection.points[1].w;
+					triangleProjection.textureCoordinates[2].w = 1.0f / triangleProjection.points[2].w;
 
 					//Scale into view, we moved the normalising into cartesian space
 					//out of the matrix.vector function; it must be done manually
@@ -757,11 +834,200 @@ public:
 
 			// Draw the transformed, viewed, clipped, projected, sorted, clipped triangles
 			for (auto& t : listTriangles) {
-				FillTriangle(t.points[0].x_coordinate, t.points[0].y_coordinate, t.points[1].x_coordinate, t.points[1].y_coordinate, t.points[2].x_coordinate, t.points[2].y_coordinate, t.sym, t.color);
-				DrawTriangle(t.points[0].x_coordinate, t.points[0].y_coordinate, t.points[1].x_coordinate, t.points[1].y_coordinate, t.points[2].x_coordinate, t.points[2].y_coordinate, PIXEL_SOLID, FG_BLACK);
+				texturedTriangle(
+					t.points[0].x_coordinate, t.points[0].y_coordinate, t.textureCoordinates[0].u, t.textureCoordinates[0].v, t.textureCoordinates[0].w,    
+					t.points[1].x_coordinate, t.points[1].y_coordinate, t.textureCoordinates[1].u, t.textureCoordinates[1].v, t.textureCoordinates[1].w,
+					t.points[2].x_coordinate, t.points[2].y_coordinate, t.textureCoordinates[2].u, t.textureCoordinates[2].v, t.textureCoordinates[2].w,
+					spriteTexture1);
+				//FillTriangle(t.points[0].x_coordinate, t.points[0].y_coordinate, t.points[1].x_coordinate, t.points[1].y_coordinate, t.points[2].x_coordinate, t.points[2].y_coordinate, t.sym, t.color);
+				DrawTriangle(t.points[0].x_coordinate, t.points[0].y_coordinate, t.points[1].x_coordinate, t.points[1].y_coordinate, t.points[2].x_coordinate, t.points[2].y_coordinate, PIXEL_SOLID, FG_WHITE);
 			}
 		}
 		return true;
+	}
+
+	void texturedTriangle(int x1, int y1, float u1, float v1, float w1,
+						  int x2, int y2, float u2, float v2, float w2,
+						  int x3, int y3, float u3, float v3, float w3,
+						  olcSprite* texture) {
+		if (y2 < y1) {
+			std::swap(y1, y2);
+			std::swap(x1, x2);
+			std::swap(u1, u2);
+			std::swap(v1, v2);
+			std::swap(w1, w2);
+		}
+
+		if (y3 < y1) {
+			std::swap(y1, y3);
+			std::swap(x1, x3);
+			std::swap(u1, u3);
+			std::swap(v1, v3);
+			std::swap(w1, w3);
+		}
+
+		if (y3 < y2) {
+			std::swap(y2, y3);
+			std::swap(x2, x3);
+			std::swap(u2, u3);
+			std::swap(v2, v3);
+			std::swap(w2, w3);
+		}
+
+		int dy1 = y2 - y1;
+		int dx1 = x2 - x1;
+		float dv1 = v2 - v1;
+		float du1 = u2 - u1;
+		float dw1 = w2 - w1;
+
+		int dy2 = y3 - y1;
+		int dx2 = x3 - x1;
+		float dv2 = v3 - v1;
+		float du2 = u3 - u1;
+		float dw2 = w3 - w1;
+
+		float tex_u = 0.0f,
+			tex_v = 0.0f,
+			tex_w = 0.0f;
+
+		float dax_step = 0.0f,
+			dbx_step = 0.0f,
+			du1_step = 0.0f,
+			du2_step = 0.0f,
+			dv1_step = 0.0f,
+			dv2_step = 0.0f,
+			dw1_step = 0.0f,
+			dw2_step = 0.0f;
+
+		if (dy1) {
+			dax_step = dx1 / (float)abs(dy1);
+		}
+		if (dy2) {
+			dbx_step = dx2 / (float)abs(dy2);
+		}
+
+		if (dy1) {
+			du1_step = du1 / (float)abs(dy1);
+		}
+		if (dy1) {
+			dv1_step = dv1 / (float)abs(dy1);
+		}
+		if (dy1) {
+			dw1_step = dw1 / (float)abs(dy1);
+		}
+
+		if (dy2) {
+			du2_step = du2 / (float)abs(dy2);
+		}
+		if (dy2) {
+			dv2_step = dv2 / (float)abs(dy2);
+		}
+		if (dy2) {
+			dw2_step = dw2 / (float)abs(dy2);
+		}
+
+		if (dy1) {
+			for (int i = y1; i < y2; i++) {
+				int ax = x1 + (float)(i - y1) * dax_step;
+				int bx = x1 + (float)(i - y1) * dbx_step;
+
+				float tex_su = u1 + (float)(i - y1) * du1_step;
+				float tex_sv = v1 + (float)(i - y1) * dv1_step;
+				float tex_sw = w1 + (float)(i - y1) * dw1_step;
+
+				float tex_eu = u1 + (float)(i - y1) * du2_step;
+				float tex_ev = v1 + (float)(i - y1) * dv2_step;
+				float tex_ew = w1 + (float)(i - y1) * dw2_step;
+
+				if (ax > bx) {
+					std::swap(ax, bx);
+					std::swap(tex_su, tex_eu);
+					std::swap(tex_sv, tex_ev);
+					std::swap(tex_sw, tex_ew);
+				}
+
+				tex_u = tex_su;
+				tex_v = tex_sv;
+				tex_w = tex_sw;
+
+				float texelStep = 1.0f / ((float)(bx - ax));
+				float t = 0.0f;
+
+				for (int j = ax; j < bx; j++) {
+					tex_u = (1.0f - t) * tex_su + t * tex_eu;
+					tex_v = (1.0f - t) * tex_sv + t * tex_ev;
+					tex_w = (1.0f - t) * tex_sw + t * tex_ew;
+					if (tex_w > depthBuffer[i * ScreenWidth() + j]) {
+						Draw(j, i, texture->SampleGlyph(tex_u / tex_w, tex_v / tex_w), texture->SampleColour(tex_u / tex_w, tex_v / tex_w));
+						depthBuffer[i * ScreenWidth() + j] = tex_w;
+					}
+					t += texelStep;
+				}
+			}
+
+			dy1 = y3 - y2;
+			dx1 = x3 - x2;
+			dv1 = v3 - v2;
+			du1 = u3 - u2;
+			dw1 = w2 - w2;
+
+			if (dy1) {
+				dax_step = dx1 / (float)abs(dy1);
+			}
+			if (dy2) {
+				dbx_step = dx2 / (float)abs(dy2);
+			}
+			
+			du1_step = 0, dv1_step = 0;
+			if (dy1) {
+				du1_step = du1 / (float)abs(dy1);
+			}
+			if (dy1) {
+				dv1_step = dv1 / (float)abs(dy1);
+			}
+			if (dy1) {
+				dw1_step = dw1 / (float)abs(dy1);
+			}
+
+			for (int i = y2; i < y3; i++) {
+				int ax = x2 + (float)(i - y2) * dax_step;
+				int bx = x1 + (float)(i - y1) * dbx_step;
+
+				float tex_su = u2 + (float)(i - y2) * du1_step;
+				float tex_sv = v2 + (float)(i - y2) * dv1_step;
+				float tex_sw = w2 + (float)(i - y2) * dw1_step;
+
+				float tex_eu = u1 + (float)(i - y1) * du2_step;
+				float tex_ev = v1 + (float)(i - y1) * dv2_step;
+				float tex_ew = w1 + (float)(i - y1) * dw2_step;
+
+				if (ax > bx) {
+					std::swap(ax, bx);
+					std::swap(tex_su, tex_eu);
+					std::swap(tex_sv, tex_ev);
+					std::swap(tex_sw, tex_ew);
+				}
+
+				tex_u = tex_su;
+				tex_v = tex_sv;
+				tex_w = tex_sw;
+
+				float texelStep = 1.0f / ((float)(bx - ax));
+				float t = 0.0f;
+
+				for (int j = ax; j < bx; j++) {
+					tex_u = (1.0f - t) * tex_su + t * tex_eu;
+					tex_v = (1.0f - t) * tex_sv + t * tex_ev;
+					tex_w = (1.0f - t) * tex_sw + t * tex_ew;
+					if (tex_w > depthBuffer[i * ScreenWidth() + j]) {
+						Draw(j, i, texture->SampleGlyph(tex_u, tex_v), texture->SampleColour(tex_u, tex_v));
+						depthBuffer[i * ScreenWidth() + j] = tex_w;
+					}
+					t += texelStep;
+				}
+			}
+
+		}
 	}
 
 };
